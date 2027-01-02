@@ -2,7 +2,7 @@
 /* The page itself, on a store and a settings service that are made up: what it says when they are slow, fail or change. */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { makeSite } from "../src/core/config";
 import type { SiteConfig } from "../src/core/types";
@@ -438,6 +438,21 @@ it("counts no saving for days without usable readings, or without the solar's", 
   expect(Object.values(stuck).filter(Boolean)).toEqual(["2027-01-01", "House"]);
 });
 
+describe("Totals after a change of panels", () => {
+  const late = (more: object = {}) => { const made = config({ tariff }); return { ...made, systems: made.systems.map(s => ({ ...s, since: "2027-01-02", ...more })) }; };
+  it("starts with the new ones", async () => {
+    history(() => 4);
+    await show("#house/totals", late());
+    expect(column("Saved")).toEqual(["KSh 112"]);
+  });
+  it("shows the days before when asked to, and expects no sun by them", async () => {
+    history(() => 4);
+    const more = late({ totalsSince: "2026-12-20" });
+    await show("#house/totals", more);
+    expect(column("Saved")).toHaveLength(14);
+    expect(makeSite(more).systems[0]!.since).toBe(makeSite(late()).systems[0]!.since);
+  });
+});
 it("has no savings without a tariff", async () => {
   await show("#house/totals");
   expect(column("Without grid")).toBeDefined();

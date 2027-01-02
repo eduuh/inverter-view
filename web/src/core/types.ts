@@ -163,6 +163,9 @@ export interface SystemConfig {
   batteries?: string;
   /** First full day of readings, as 2026-07-09. Left out: 60 days ago. */
   since?: string;
+  /** First day on the Totals page, when that is an earlier one: with older panels, say, which `since` keeps out of
+      what is expected of the ones there are now. Left out: `since`. */
+  totalsSince?: string;
   /** % from which the battery counts as full. */
   fullAt?: number;
   /** Below `out` the grid is out, below `low` it is weak. */

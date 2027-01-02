@@ -14,7 +14,7 @@ interface Line extends Row { at: number; end: number; values: Record<Energy, num
 type Column = [heading: string, of: (r: Line) => Field];
 
 export function Totals() {
-  const { system: { source, since, wrongClock, fullAt, driver, config }, clock, site } = useHere(), [by, setBy] = useState<"Days" | "Months">("Days");
+  const { system: { source, since: first, totalsSince: since = first, wrongClock, fullAt, driver, config }, clock, site } = useHere(), [by, setBy] = useState<"Days" | "Months">("Days");
   const days = useLoad(async () => {
     const t = now(), today = clock.midnight(t), ends: number[] = [];
     for (let d = since; d < today; d = clock.addDays(d, 1)) ends.push(clock.addDays(d, 1));

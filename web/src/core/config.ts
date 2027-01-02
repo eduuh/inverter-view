@@ -14,6 +14,8 @@ export interface System {
   source: Source;
   demo: boolean;
   since: number;
+  /** First day on Totals. Left out: since. */
+  totalsSince?: number;
   fullAt: number;
   gridVolts: { out: number; low: number };
   /** Whether a day, given by its midnight, has wrong times. */
@@ -66,6 +68,7 @@ export function makeSite(config: SiteConfig): Site {
       config: c, driver, batteries, gridVolts, fullAt, demo: kind.id === "demo",
       source: kind.make({ options: c.source, driver, batteries, clock, parallel: c.parallel, inverter: c.inverter, outVolts: gridVolts.out, fullAt }),
       since: c.since ? clock.parse(c.since) : clock.addDays(now(), -59),
+      ...c.totalsSince ? { totalsSince: clock.parse(c.totalsSince) } : {},
       wrongClock: (c.wrongClock ?? []).map(([a, b]) => [clock.parse(a), clock.parse(b)]),
     };
   });
