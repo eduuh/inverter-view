@@ -518,6 +518,19 @@ class Publishing(unittest.TestCase):
 
         self.assertEqual(self.run_until_it_gives_up({4: INPUT, 3: HOLDING}, refuse), 1)
 
+    def test_no_two_clients_have_the_same_name(self):
+        """As two containers would with their process numbers. The broker drops the first one then."""
+        names = []
+        for _ in range(2):
+            broker = FakeBroker()
+            self.client(broker).close()
+            broker.join(5)
+            size = struct.unpack(">H", broker.connect[10:12])[0]
+            names.append(broker.connect[12:12 + size])
+        self.assertTrue(names[0].startswith(b"inverter-bridge-"))
+        self.assertLessEqual(len(names[0]), 23)  # more, and a broker may refuse it
+        self.assertNotEqual(*names)
+
     def test_long_packets(self):
         broker = FakeBroker()
         client = self.client(broker)
@@ -895,6 +908,59 @@ class Container(unittest.TestCase):
         self.assertTrue(first.closed)
         self.assertEqual(bridge.step(0), 1)
 
+    def test_a_port_that_stays_silent_is_opened_again(self):
+        """A stuck USB cable gives no error, only nothing."""
+        class Stuck(FakePort):
+            def exchange(self, message, length):
+                return b""
+
+        stuck = Stuck()
+        ports = [stuck, FakePort()]
+        bridge = ib.MetricsBridge(lambda: ports.pop(0), None, 5.1, ib.Metrics())
+        with contextlib.redirect_stdout(io.StringIO()):
+            bridge.step(0)
+            self.assertFalse(stuck.closed)  # a few bad answers are no reason
+            bridge.good -= bridge.REOPEN + 1
+            bridge.step(0)
+            self.assertTrue(stuck.closed)
+            self.assertIn("inverter_up 0", bridge.metrics.render())
+            bridge.step(0)
+        self.assertIn("inverter_up 1", bridge.metrics.render())
+
+    def test_an_answer_keeps_the_port_open(self):
+        bridge = ib.MetricsBridge(FakePort, None, 5.1, ib.Metrics())
+        bridge.step(0)
+        bridge.good -= bridge.REOPEN + 1
+        bridge.step(1)
+        first, answers = bridge.port, bridge.port.exchange
+        first.exchange = lambda message, length: b""
+        with contextlib.redirect_stdout(io.StringIO()):
+            bridge.step(2)
+        self.assertFalse(first.closed)
+        first.exchange = answers
+        self.assertEqual(bridge.step(2), 3)
+
+    @unittest.skipUnless(hasattr(os, "openpty"), "needs a pty")
+    def test_a_file_that_is_no_serial_port_is_an_oserror(self):
+        before = len(os.listdir("/proc/self/fd"))
+        with self.assertRaises(OSError):
+            ib.Port("/dev/null")
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    @unittest.skipUnless(hasattr(os, "openpty"), "needs a pty")
+    def test_a_line_that_ends_is_an_oserror(self):
+        ours, theirs = os.openpty()
+        self.addCleanup(os.close, ours)
+        port = ib.Port(os.ttyname(theirs))
+        self.addCleanup(port.close)
+        os.close(theirs)
+        real = os.read
+        os.read = lambda fd, size: b"" if fd == port.fd else real(fd, size)
+        self.addCleanup(setattr, os, "read", real)
+        os.write(ours, b"x")
+        port.termios = type("T", (), {"error": OSError, "TCIOFLUSH": 0, "tcflush": staticmethod(lambda *_: None)})
+        with self.assertRaisesRegex(OSError, "cable is gone"):
+            port.exchange(b"", 7)
 
     @unittest.skipUnless(hasattr(os, "openpty"), "needs a pty")
     def test_unplugging_a_real_port_is_an_oserror(self):
