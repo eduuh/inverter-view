@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: solar-page
+    files:
+      - config.json
+      - index-C1aazGMQ.js
+      - index-COkE91Uj.css
+      - index.html
+      - inter-Dx4kXJAl.woff2
+      - jetbrains-mono-B9CIFXIH.woff2
+      - space-grotesk-BmihWDuX.woff2
+generatorOptions:
+  disableNameSuffixHash: true
