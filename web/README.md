@@ -197,7 +197,7 @@ Inverters that publish to one broker as `inverter_1`, `inverter_2` and so on, as
 ]
 ```
 
-`since` is the first full day of that inverter's readings.
+`since` is the first full day of that inverter's readings. After a change of panels, make it the first day with the new ones, so that the solar expected is not learned from the old. `totalsSince` then lets Totals still show the days before.
 
 When they share a store but not a broker, `match` says which series are whose. An empty value means "without that label":
 
