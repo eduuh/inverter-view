@@ -210,7 +210,10 @@ export interface SiteConfig {
   locale?: string;
   /** Latitude and longitude, for sunrise and sunset. */
   place?: [number, number];
+  /** What a unit from the grid costs, until a price is put in on the Payback page. */
   tariff?: { symbol: string; perKwh: number };
+  /** since: first day whose savings count on the Payback page, as 2026-07-09. Left out: the systems' own. */
+  payback?: { since?: string };
   /** The service that changes settings, for systems with an `inverter` number. Left out: nothing can be changed here. */
   control?: ControlConfig;
   /** The main grid meter, shown on All, so only with several inverters. */

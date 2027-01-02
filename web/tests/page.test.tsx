@@ -24,6 +24,7 @@ const second = (query: string) => query.includes("inverter_2");
 let store: (query: string, signal?: AbortSignal | null) => Promise<Response> | undefined;
 let service: { version: number; flows: object[]; posted: { version: number; flows: { name: string; on: boolean }[] }[] };
 let tokens: { version: number; left: number | null; [more: string]: unknown } | undefined, bought: object[];
+let costs: { version: number; items: object[]; prices: object[] } | undefined, out: boolean;
 let load: number, open: number, root: Root, host: HTMLElement;
 
 /** A store with everything in order. */
@@ -34,9 +35,15 @@ function answer(query: string) {
   if (query.startsWith("sum(increase(")) return found({ "": 30 });
   return found({});
 }
-function settings(init?: RequestInit) {
+function settings(init?: RequestInit, path = "") {
+  if (path.endsWith("/change") && out) return reply({ error: "Sign in first." }, 401);
   if (init?.method === "POST") {
     const body = JSON.parse(String(init.body)), asked = body.automations;
+    if (body.costs) {
+      if (body.costs.version !== costs!.version) return reply({ error: "The costs were changed meanwhile. Look at them again first." }, 409);
+      costs = { ...body.costs, version: costs!.version + 1 };
+      return reply({ costs });
+    }
     if (body.tokens) {
       bought.push(body.tokens);
       if (body.tokens.version !== tokens!.version) return reply({ error: "The tokens were changed meanwhile. Look at them again first." }, 409);
@@ -47,7 +54,7 @@ function settings(init?: RequestInit) {
     if (asked.version !== service.version) return reply({ error: "The automations were changed somewhere else. Load the page again." }, 409);
     service.version++; service.flows = asked.flows;
   }
-  return reply({ user: "me", inverters: {}, tokens, automations: { version: service.version, flows: service.flows, log: [] } });
+  return reply({ user: "me", inverters: {}, tokens, prices: costs?.prices, ...path.endsWith("/change") ? { costs } : {}, automations: { version: service.version, flows: service.flows, log: [] } });
 }
 
 beforeEach(() => {
@@ -56,11 +63,11 @@ beforeEach(() => {
   vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });  // on the same clock
   vi.spyOn(console, "error").mockImplementation(() => {});
   Element.prototype.scrollIntoView = () => {};
-  store = () => undefined; load = 500; open = 0; tokens = undefined; bought = [];
+  store = () => undefined; load = 500; open = 0; tokens = undefined; bought = []; costs = undefined; out = false;
   service = { version: 1, posted: [], flows: [{ id: "a", name: "Weak grid", scope: "each", wait: 10, on: true, root: { id: "r", do: "nothing" } }] };
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "";
-    if (url.pathname.startsWith("/settings")) return settings(init);
+    if (url.pathname.startsWith("/settings")) return settings(init, url.pathname);
     open++;
     return (store(query, init?.signal) ?? answer(query)).finally(() => { open--; });
   });
@@ -297,15 +304,90 @@ async function file() {
 }
 
 /** Whole days in a store: what each day's end says, for the days since 20 December. The last one is stuck. */
-function history(grid: (day: number) => number | null) {
+function history(grid: (day: number) => number | null, used: (day: number) => number = () => 10) {
   const first = Date.UTC(2026, 11, 20, 21) / 1000, days = Array.from({ length: 13 }, (_, i) => first + i * 86400);
   const line = (r: string, v: (day: number) => number | null) => ({ metric: { r }, values: days.flatMap((t, i) => v(i) == null ? [] : [[t, String(v(i))]]) });
   vi.stubGlobal("fetch", (input: string) => {
     const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "";
     if (!url.pathname.endsWith("query_range")) return answer(query);
-    return reply({ data: { result: query.includes('"used")') ? [line("used", () => 10), line("grid", grid)] : query.startsWith("count_over_time") ? [line("", i => i === 12 ? 5 : 0)] : [] } });
+    return reply({ data: { result: query.includes('"used")') ? [line("used", used), line("grid", grid)] : query.startsWith("count_over_time") ? [line("", i => i === 12 ? 5 : 0)] : [] } });
   });
 }
+
+/** As history(), with the settings service beside it. */
+function spending() {
+  history(() => 4);
+  const store = fetch;
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => { const { pathname } = new URL(input, "http://x/"); return pathname.startsWith("/settings") ? settings(init, pathname) : store(input); });
+}
+const paying = (more: Partial<SiteConfig> = {}) => config({ ...control, tariff: { symbol: "KSh", perKwh: 28 }, ...more });
+
+it("adds and removes costs and prices, and works out the payback", async () => {
+  costs = { version: 1, items: [], prices: [] };
+  spending();
+  await show("#all/payback", paying());
+  // 12 days of 6 kWh, a stuck one, and 4 kWh today, for each of two inverters.
+  expect(text()).toContain("Saved so farKSh 4,256");
+  expect(text()).toContain("1 day has no usable readings");
+  expect(text()).toContain("Known once the costs are in");
+  await put("What for", "Panels", "");
+  await put("Amount (KSh)", "100000", "Add");
+  expect(costs).toMatchObject({ version: 2, items: [{ at: "2027-01-02", what: "Panels", amount: 100000 }] });
+  expect(text()).toContain("SpentKSh 100,000");
+  expect(text()).toContain("Still to get backKSh 95,744");
+  expect(text()).toMatch(/Paid back byOct 2027.*at KSh 336 a day as on the last 12 days/);
+  await press("Remove");
+  expect(costs!.items).toHaveLength(1);
+  await press("Really remove");
+  expect(costs!.items).toEqual([]);
+  costs = { ...costs!, version: 9 };   // on another device
+  await put("What for", "Cable", "");
+  await put("Amount (KSh)", "500", "Add");
+  expect(text()).toContain("The costs were changed meanwhile.");
+  expect(costs!.items).toEqual([]);
+});
+
+it("tells a day on which nothing was used from one without readings", async () => {
+  history(() => 0, day => day === 3 ? 0 : 10);
+  await show("#all/payback", config({ tariff }));
+  expect(text()).toContain("1 day has no usable readings");   // the stuck one only
+  expect(text()).toMatch(/December 2026220\.0 kWhKSh 6,16012 of 12/);
+});
+
+it("uses a new price from its day on, on every page", async () => {
+  costs = { version: 1, items: [], prices: [{ from: "2027-01-01", perKwh: 30 }] };
+  spending();
+  await show("#all/payback", paying());
+  expect(text()).toContain(`Saved so farKSh ${(2 * (12 * 6 * 28 + 4 * 30)).toLocaleString("en-GB")}`);
+  await show("#house/totals", paying());
+  await pass(1);
+  expect(text()).toContain("Saved is at today's price, KSh 30 a unit.");
+});
+
+it("shows the savings but not the costs to who is not signed in", async () => {
+  costs = { version: 1, items: [{ at: "2026-12-01", what: "Panels", amount: 100000 }], prices: [] }; out = true;
+  spending();
+  await show("#all/payback", paying());
+  expect(text()).toContain("Saved so farKSh 4,256");
+  expect(text()).toContain("Sign in to see and change the costs");
+  expect(text()).not.toMatch(/Panels|100,000/);
+});
+
+it("says so when the service keeps no costs, and has no Payback without a tariff", async () => {
+  spending();
+  await show("#all/payback", paying());
+  expect(text()).toContain("does not keep costs yet");
+  expect(button("Add")).toBeUndefined();
+  await show("#all", config(control));
+  expect(button("Payback")).toBeUndefined();
+});
+
+it("has Payback as a tab when there is one inverter, with examples in the demo", async () => {
+  await show("#payback", { ...demoConfig, systems: demoConfig.systems.slice(0, 1) } as unknown as SiteConfig);
+  expect(button("Payback")!.getAttribute("aria-current")).toBe("page");
+  expect(text()).toContain("Example costs");
+  expect(text()).toMatch(/SpentKSh 199,000.*Paid back by\w+ 20\d\d/);
+});
 
 it("says the same saved this month on Totals as on Now", async () => {
   vi.setSystemTime(Date.UTC(2027, 0, 20, 12));

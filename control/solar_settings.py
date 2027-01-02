@@ -5,11 +5,13 @@
   POST /settings/change   {"inverter": 2, "setting": "...", "value": "..."}. Behind your sign-in.
                           Or {"automations": {"version": 3, "flows": [...]}}: all of them.
                           Or {"tokens": {"version": 3, "add": 50}}: see tokens.py.
+                          Or {"costs": {"version": 3, "items": [...], "prices": [...]}}: all of them.
 
 It also runs the automations made on the page: automations.py. GET /settings has them, with what
 they did. An alert goes to the topic sun/alert, for Home Assistant or anything else to send on.
 And it counts down the prepaid units on the grid meter: tokens.py.
 And it sends an alert when an inverter stops reporting: silence.py.
+And it keeps what the system cost, and the price of a unit: costs.py. GET /settings has the price only.
 
 It asks over MQTT, as Home Assistant does, and answers only once the inverter itself reports
 the new value. What can be changed, and to what, is decided by reader/inverter_bridge.py
@@ -35,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves it out
 import automations  # noqa: E402
+import costs  # noqa: E402
 import predict  # noqa: E402
 import silence  # noqa: E402
 import tokens  # noqa: E402
@@ -282,16 +285,23 @@ class Broker:
 
 
 class Settings:
-    def __init__(self, house, broker, origin, wait=WAIT, store=None, tokens=None):
-        self.house, self.broker, self.origin, self.timeout, self.store, self.tokens = house, broker, origin, wait, store, tokens
+    def __init__(self, house, broker, origin, wait=WAIT, store=None, tokens=None, costs=None):
+        self.house, self.broker, self.origin, self.timeout, self.store, self.tokens, self.costs = house, broker, origin, wait, store, tokens, costs
         self.busy = threading.Lock()
 
     def show(self):
-        return {**self.house.show(), **({"automations": self.store.show()} if self.store else {}), **({"tokens": self.tokens.show()} if self.tokens else {})}
+        return {**self.house.show(), **({"automations": self.store.show()} if self.store else {}), **({"tokens": self.tokens.show()} if self.tokens else {}),
+                **({"prices": self.costs.show()["prices"]} if self.costs else {})}
+
+    def show_signed_in(self, user):
+        """With what is not for everyone who can open the page."""
+        return {"user": user, **({"costs": self.costs.show()} if self.costs else {})}
 
     def post(self, user, asked):
         if "tokens" in asked:
             return self.count(user, asked["tokens"])
+        if "costs" in asked:
+            return self.spend(user, asked["costs"])
         return self.automate(user, asked["automations"]) if "automations" in asked else self.change(user, asked)
 
     def count(self, user, asked):
@@ -307,6 +317,20 @@ class Settings:
             raise Failed(500, "The server could not save it, so nothing was changed. Its disk may be full.") from exc
         print(f"{user!r}: tokens {asked}", flush=True)
         return {"tokens": self.tokens.show()}
+
+    def spend(self, user, asked):
+        """Keep these costs and prices in place of the ones there are."""
+        if self.costs is None:
+            raise Failed(400, "Not understood.")
+        try:
+            self.costs.change(asked)
+        except automations.Wrong as exc:
+            raise Failed(409, str(exc)) from exc
+        except OSError as exc:
+            print(f"{user!r}: costs not saved: {exc}", flush=True)
+            raise Failed(500, "The server could not save it, so nothing was changed. Its disk may be full.") from exc
+        print(f"{user!r}: costs changed", flush=True)  # not the amounts: a log is read by more people
+        return {"costs": self.costs.show()}
 
     def automate(self, user, asked):
         """Keep these automations in place of the ones there are."""
@@ -397,7 +421,7 @@ class Settings:
                 self.reply(status, body)
 
             def do_GET(self):
-                self.answer({"/settings": settings.show, "/settings/change": lambda: {"user": self.user()},
+                self.answer({"/settings": settings.show, "/settings/change": lambda: settings.show_signed_in(self.user()),
                              "/healthz": lambda: {}})
 
             def do_POST(self):
@@ -418,7 +442,8 @@ def main(env=os.environ):
     store = automations.Store(env["AUTOMATIONS"], json.loads(Path(__file__).with_name("automations.json").read_text(encoding="utf-8")))
     units = tokens.Tokens(str(Path(env["AUTOMATIONS"]).with_name("tokens.json")), house.readings, broker.tell)
     watch = silence.Silence(str(Path(env["AUTOMATIONS"]).with_name("silence.json")), house.readings, lambda: house.connected, broker.tell)
-    settings = Settings(house, broker, env["ORIGIN"], store=store, tokens=units)
+    spent = costs.Costs(str(Path(env["AUTOMATIONS"]).with_name("costs.json")))
+    settings = Settings(house, broker, env["ORIGIN"], store=store, tokens=units, costs=spent)
     engine = automations.Engine(store, house.readings, house.known, house.current,
                                 lambda inverter, setting, value, who: settings.change(who, {"inverter": inverter, "setting": setting, "value": value}), broker.tell)
     threading.Thread(target=broker.run, daemon=True).start()
