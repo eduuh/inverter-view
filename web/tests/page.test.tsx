@@ -303,14 +303,14 @@ async function file() {
   return { name, head: head!, rows: rows.map(r => Object.fromEntries(head!.map((h, i) => [h, r[i]]))) };
 }
 
-/** Whole days in a store: what each day's end says, for the days since 20 December. The last one is stuck. */
-function history(grid: (day: number) => number | null, used: (day: number) => number = () => 10) {
+/** Whole days in a store, each with 6 kWh of solar: what each day's end says, for the days since 20 December. The last one is stuck. */
+function history(grid: (day: number) => number | null, solar: (day: number) => number | null = () => 6) {
   const first = Date.UTC(2026, 11, 20, 21) / 1000, days = Array.from({ length: 13 }, (_, i) => first + i * 86400);
   const line = (r: string, v: (day: number) => number | null) => ({ metric: { r }, values: days.flatMap((t, i) => v(i) == null ? [] : [[t, String(v(i))]]) });
   vi.stubGlobal("fetch", (input: string) => {
     const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "";
     if (!url.pathname.endsWith("query_range")) return answer(query);
-    return reply({ data: { result: query.includes('"used")') ? [line("used", used), line("grid", grid)] : query.startsWith("count_over_time") ? [line("", i => i === 12 ? 5 : 0)] : [] } });
+    return reply({ data: { result: query.includes('"used")') ? [line("used", () => 10), line("grid", grid), line("solar", solar)] : query.startsWith("count_over_time") ? [line("", i => i === 12 ? 5 : 0)] : [] } });
   });
 }
 
@@ -368,7 +368,7 @@ it("splits costs, savings and payback by inverter", async () => {
   expect(costs!.items.find(x => (x as { what?: string }).what === "Second")).toMatchObject({ system: ids[1], amount: 33000 });
 });
 
-it("tells a day on which nothing was used from one without readings", async () => {
+it("tells a day on which no solar was made from one without readings", async () => {
   history(() => 0, day => day === 3 ? 0 : 10);
   await show("#all/payback", config({ tariff }));
   expect(text()).toContain("1 day has no usable readings");   // the stuck one only
@@ -382,7 +382,7 @@ it("uses a new price from its day on, on every page", async () => {
   expect(text()).toContain(`Saved so farKSh ${(2 * (12 * 6 * 28 + 4 * 30)).toLocaleString("en-GB")}`);
   await show("#house/totals", paying());
   await pass(1);
-  expect(text()).toContain("Saved is at today's price, KSh 30 a unit.");
+  expect(text()).toContain("Saved is the solar made, at today's price, KSh 30 a unit.");
 });
 
 it("shows the savings but not the costs to who is not signed in", async () => {
@@ -418,21 +418,21 @@ it("says the same saved this month on Totals as on Now", async () => {
   expect(column("Saved")![0]).toBe(`KSh ${today}`);
   await press("Months");
   expect(column("Saved")![0]).toBe(`KSh ${month}`);
-  expect(text()).toContain("Saved is at today's price, KSh 28 a unit.");
+  expect(text()).toContain("Saved is the solar made, at today's price, KSh 28 a unit.");
 });
 
-it("counts no saving for days without usable readings, or without the grid's", async () => {
-  history(day => day === 3 ? null : 4);
+it("counts no saving for days without usable readings, or without the solar's", async () => {
+  history(day => day === 3 ? null : 4, day => day === 3 ? null : 7);   // not what was used less the grid
   await show("#house/totals", config({ tariff }));
   const days = column("Saved")!;   // newest first: today, the stuck day, then the whole ones
-  expect(days.slice(0, 3)).toEqual(["KSh 112", "–", "KSh 168"]);
+  expect(days.slice(0, 3)).toEqual(["KSh 112", "–", "KSh 196"]);
   expect(days.filter(d => d === "–")).toHaveLength(2);
   await press("Months");
-  expect(column("Saved")).toEqual(["KSh 112", `KSh ${(11 * 6 * 28).toLocaleString("en-GB")}`]);
+  expect(column("Saved")).toEqual(["KSh 112", `KSh ${(11 * 7 * 28).toLocaleString("en-GB")}`]);
   expect(column("Without grid")).toEqual(["67%", "60%"]);
   const { rows, name } = await file();
   expect(name).toBe("house-months-2027-01-02.csv");
-  expect(rows.map(r => [r.Month, r["Used (kWh)"], r["Saved at today's price (KSh)"]])).toEqual([["2026-12", "120", "1848"], ["2027-01", "6", "112"]]);
+  expect(rows.map(r => [r.Month, r["Used (kWh)"], r["Saved at today's price (KSh)"]])).toEqual([["2026-12", "120", "2156"], ["2027-01", "6", "112"]]);
   await press("Days");
   const stuck = (await file()).rows.find(r => r.Day === "2027-01-01")!;
   expect(Object.values(stuck).filter(Boolean)).toEqual(["2027-01-01", "House"]);

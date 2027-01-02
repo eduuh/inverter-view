@@ -1,5 +1,5 @@
 import { use, useId, useState, type ReactNode } from "react";
-import { DAY, DM, kwh, now, useEvery, useHere, useLoad, type Colour, type Energies, type Site, type System } from "../core";
+import { DAY, DM, kwh, now, useEvery, useHere, useLoad, type Colour, type Site, type System } from "../core";
 import { SignedOut } from "../core/control";
 import { PricesContext, payback, priceOn, readCosts, saveCosts, type Costs, type Payback as Sum, type SavedDay } from "../core/costs";
 import { HereContext } from "../core/system";
@@ -7,10 +7,10 @@ import { Icon, type IconName } from "../components/icons";
 import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { Chip, Panel, Part } from "../components/ui";
-import { free, knowsFree, money } from "./Today";
+import { knowsSaved, money } from "./Today";
 
 /** Whether the savings of this site can be said at all. */
-export const pays = (site: Site) => site.config.tariff != null && site.systems.some(s => knowsFree(s.driver));
+export const pays = (site: Site) => site.config.tariff != null && site.systems.some(s => knowsSaved(s.driver));
 const YEAR = { ...DM, year: "numeric" } as const, LONGEST = 100 * 365 * DAY;
 
 /** For the demo, which has no service to keep them. */
@@ -21,7 +21,7 @@ export const AllPayback = ({ site }: { site: Site }) => <HereContext value={{ si
 /** What the whole site cost, what it has saved, and when the one has paid for the other. */
 export function Payback() {
   const { site, clock, system, all } = useHere(), { prices, first, setPrices } = use(PricesContext), { control } = site, { symbol } = site.tariff!;
-  const systems = (all ?? [system]).filter(s => knowsFree(s.driver)), example = !control && systems.every(s => s.demo);
+  const systems = (all ?? [system]).filter(s => knowsSaved(s.driver)), example = !control && systems.every(s => s.demo);
   // undefined: not known yet. null: nothing keeps them here.
   const [costs, setCosts] = useState<Costs | null | undefined>(() => control ? undefined : example ? { version: 1, prices, items: EXAMPLE.map(([ago, what, amount]) => ({ at: clock.iso(clock.addDays(now(), -ago)), what, amount })) } : null);
   const [out, setOut] = useState(false), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false);
@@ -66,7 +66,7 @@ export function Payback() {
     <Panel title="Payback" className="clip" side={example ? <Chip colour="ink-2">Example costs</Chip> : undefined}>
       <dl className="today">
         {tile("Spent", spent == null ? "–" : cash(spent), costs ? costs.items.length ? `${costs.items.length} ${costs.items.length === 1 ? "cost" : "costs"}` : "Add what it cost below" : out ? "Sign in to see it" : "", "money")}
-        {tile("Saved so far", sum ? cash(sum.saved) : "–", sum && `${kwh(sum.kwh)} kWh not bought since ${clock.format(days![0]!.at, YEAR)}`, "solar", "solar")}
+        {tile("Saved so far", sum ? cash(sum.saved) : "–", sum && `${kwh(sum.kwh)} kWh of solar made since ${clock.format(days![0]!.at, YEAR)}`, "solar", "solar")}
         {tile("Still to get back", sum && spent != null ? cash(Math.max(0, spent - sum.saved)) : "–", sum && spent != null && spent > 0 && <><Part percent={Math.min(100, sum.saved / spent * 100)} colour="good" />{(Math.min(100, sum.saved / spent * 100)).toFixed(sum.saved / spent < .1 ? 1 : 0)}% is back</>, "clock")}
         {tile(sum?.done ? "Since then" : "Paid back by", until[0]!, until[1], "calendar")}
       </dl>
@@ -101,9 +101,9 @@ export function Payback() {
     </div>}
 
     {months.length > 0 && <Panel title="Saved by month"><div className="scroll" role="region" tabIndex={0} aria-label="Saved by month"><table>
-      <thead><tr><th>Month</th><th>Not bought</th><th>Saved</th><th>Days counted</th></tr></thead>
+      <thead><tr><th>Month</th><th>Solar made</th><th>Saved</th><th>Days counted</th></tr></thead>
       <tbody>{months.map(([at, list]) => <tr key={at}><td>{clock.format(at, { month: "long", year: "numeric" })}</td><td>{kwh(list.reduce((a, d) => a + (d.kwh ?? 0), 0))} kWh</td><td>{cash(list.reduce((a, d) => a + d.money, 0))}</td><td>{list.filter(d => d.kwh != null).length} of {list.length}</td></tr>)}</tbody>
-    </table></div><p className="note">Saved is the power the house used that did not come through the inverters from the grid, at the price of that day. {prices.length ? "" : `That is ${each(first)} a unit for all of them.`}</p></Panel>}
+    </table></div><p className="note">Saved is the solar power made, at the price of a unit from the grid on that day. {prices.length ? "" : `That is ${each(first)} a unit for all of them.`}</p></Panel>}
   </div>;
 }
 
@@ -115,16 +115,13 @@ function dayEnds(from: number, to: number, clock: Clock) {
   return out;
 }
 
-/** A day on which the house used next to nothing saved nothing. That is known, unlike a day without readings. */
-const ofDay = (e: Energies) => free(e) ?? (e.used != null && e.grid != null ? 0 : null);
-
 /** What every day saved, all inverters together. A day that only some of them know counts with those. */
 async function readSaved(systems: System[], since: string | undefined, clock: Clock): Promise<{ days: SavedDay[]; /** For each system. null: it could not be read. */ own: (SavedDay[] | null)[]; missing: string[] }> {
   const t = now(), today = clock.midnight(t), from = Math.min(today, since ? clock.parse(since) : Math.min(...systems.map(s => s.since))), ends = dayEnds(from, today, clock);
   const each = await Promise.all(systems.map(async ({ source }) => {
     try {
       const [past, so] = await Promise.all([ends.length ? source.days(ends) : null, source.energy(Math.max(60, t - today), t)]);
-      return [...ends.map(end => past!.unusable.has(end) ? null : ofDay({ used: past!.energy.used.get(end), grid: past!.energy.grid.get(end) })), ofDay(so)];
+      return [...ends.map(end => past!.unusable.has(end) ? null : past!.energy.solar.get(end) ?? null), so.solar ?? null];
     } catch (error) { console.error(error); return null; }
   }));
   if (each.every(x => !x)) throw new Error("No inverter's savings could be read.");

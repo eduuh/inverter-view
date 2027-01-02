@@ -36,7 +36,7 @@ export function withPrice(site: Site, prices: Price[]): Site {
   return tariff && prices.length ? { ...site, config: { ...site.config, tariff: { ...tariff, perKwh: priceOn(prices, tariff.perKwh, site.clock.iso(now())) } } } : site;
 }
 
-/** A day, and the kWh the grid did not have to supply. null: no usable readings. */
+/** A day, and the kWh of solar made on it. null: no usable readings. */
 export interface SavedDay { at: number; iso: string; kwh: number | null }
 export interface Payback {
   spent: number; saved: number; kwh: number;

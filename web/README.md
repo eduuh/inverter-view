@@ -146,7 +146,7 @@ It is an estimate, and it does not know the weather, except where Solar Assistan
 
 ### Savings, and totals as a file
 
-With a `tariff`, Now and Totals say what the power that did not come from the grid would have cost. They use today's price for past days and months too. [Payback](#payback) does not. Totals leaves out days it does not know both the power used and the grid power of.
+With a `tariff`, Now and Totals say what the solar power made would have cost from the grid. They use today's price for past days and months too. [Payback](#payback) does not. All solar made counts, also the part that is lost in the battery and the inverter.
 
 Download CSV on Totals gives the days or months in its table, oldest first: dates as `2027-01-02` or `2027-01`, numbers without separators, units in the headings, and an empty cell where there are no usable readings.
 
@@ -154,7 +154,7 @@ Download CSV on Totals gives the days or months in its table, oldest first: date
 
 With a `tariff`, Payback says what the system cost, what it has saved, and when the one will have paid for the other. It is about the whole site: a tab under All, or next to the others when there is one inverter.
 
-- **Saved** is the power used that did not come from the grid, as on Totals, of all inverters together, at the price of each day. Days without usable readings count as nothing. `"payback": { "since": "2026-07-09" }` counts from an earlier day than the systems' `since`.
+- **Saved** is the solar power made, as on Totals, by all inverters together, at the price of each day. Days without usable readings count as nothing. `"payback": { "since": "2026-07-09" }` counts from an earlier day than the systems' `since`.
 - **Paid back by** takes the average of the last 30 days with readings, at today's price, and needs seven. It does not know the seasons, batteries that wear out or prices that rise.
 - **By inverter**, with several, says the same for each by itself: what it saved, against the costs put down to it. Costs put down as shared only count for the whole site.
 - **Costs and the price of a unit** are put in on the page, and kept by [control](../control/README.md#costs-and-the-price-of-a-unit). Only who is signed in sees the costs. A price holds from its day on, and today's replaces the `tariff` on every page. Before the first one the `tariff` holds.
