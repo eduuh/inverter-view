@@ -124,12 +124,16 @@ class Port:
         self.termios = termios
         self.last = 0.0
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        attrs = termios.tcgetattr(self.fd)
-        attrs[0] = attrs[1] = attrs[3] = 0
-        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-        attrs[4] = attrs[5] = termios.B9600
-        attrs[6][termios.VMIN] = attrs[6][termios.VTIME] = 0
-        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        try:
+            attrs = termios.tcgetattr(self.fd)
+            attrs[0] = attrs[1] = attrs[3] = 0
+            attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+            attrs[4] = attrs[5] = termios.B9600
+            attrs[6][termios.VMIN] = attrs[6][termios.VTIME] = 0
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        except termios.error as exc:  # not an OSError
+            os.close(self.fd)
+            raise OSError(*exc.args) from exc
 
     def close(self):
         os.close(self.fd)
@@ -145,7 +149,10 @@ class Port:
         deadline = time.monotonic() + 1.0
         while len(frame) < length and (left := deadline - time.monotonic()) > 0:
             if select.select([self.fd], [], [], left)[0]:
-                frame += os.read(self.fd, 256)
+                data = os.read(self.fd, 256)
+                if not data:
+                    raise OSError("the cable is gone")
+                frame += data
                 if len(frame) >= 5 and frame[1] & 0x80:
                     break  # an error answer is only 5 bytes
         self.last = time.monotonic()
@@ -691,7 +698,9 @@ class Mqtt:
         last_words = self.text(self.status) + self.text("offline") if will else b""
         payload = (self.text("MQTT") + bytes([4, 0b11100110 if will else 0b11000010])
                    + struct.pack(">H", self.KEEPALIVE)
-                   + self.text(f"inverter-{'bridge' if will else 'ask'}-{os.getpid()}") + last_words
+                   # Random: a broker drops the first of two clients with one name, and in
+                   # containers every bridge can have the same process number.
+                   + self.text(f"inverter-{'bridge' if will else 'ask'}-{os.urandom(3).hex()}") + last_words
                    + self.text(user) + self.text(password))
         self.send(0x10, payload)
         kind, body = self.receive(10)
@@ -1070,31 +1079,42 @@ class MetricsBridge(Bridge):
     """For the container, where there is nothing to hand the port back to: it never
     gives up, waits for a missing cable, and needs the broker for MQTT only."""
 
+    REOPEN = 30  # seconds without a reading before the port is opened anew: a stuck USB cable gives no error
+
     def __init__(self, open_port, connect, capacity, metrics, control=False, make=GROWATT):
         super().__init__(None, connect, capacity, control, make)
         self.open_port = open_port
         self.metrics = metrics
+        self.good = None  # when the last reading came, or the port was opened
+
+    def close_port(self):
+        if self.port is not None:
+            self.port.close()
+            self.port = None
 
     def step(self, count):
         """One round. Returns the count for the next one."""
         try:
             if self.port is None:
                 self.port = self.open_port()
+                self.good = time.monotonic()
                 print("serial port open", flush=True)
             asked = self.obey()
             values, counters = self.make.read(self.port)
+            self.good = time.monotonic()
             values = self.count(values)
             self.metrics.update(values, counters)
             sent = self.connect is None or self.publish(values)
             settings = self.read_settings() if asked or count % self.SETTINGS_EVERY == 0 else {}
         except ModbusError as exc:
             print(f"inverter: {exc}", flush=True)
+            if time.monotonic() - self.good > self.REOPEN:
+                print(f"no reading for {self.REOPEN} s, opening the serial port again", flush=True)
+                self.close_port()
             return count
         except OSError as exc:
             print(f"serial port: {exc}", flush=True)
-            if self.port is not None:
-                self.port.close()
-                self.port = None
+            self.close_port()
             return 0
         if settings:
             self.metrics.add(settings)
