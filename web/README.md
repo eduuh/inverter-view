@@ -156,6 +156,7 @@ With a `tariff`, Payback says what the system cost, what it has saved, and when 
 
 - **Saved** is the power used that did not come from the grid, as on Totals, of all inverters together, at the price of each day. Days without usable readings count as nothing. `"payback": { "since": "2026-07-09" }` counts from an earlier day than the systems' `since`.
 - **Paid back by** takes the average of the last 30 days with readings, at today's price, and needs seven. It does not know the seasons, batteries that wear out or prices that rise.
+- **By inverter**, with several, says the same for each by itself: what it saved, against the costs put down to it. Costs put down as shared only count for the whole site.
 - **Costs and the price of a unit** are put in on the page, and kept by [control](../control/README.md#costs-and-the-price-of-a-unit). Only who is signed in sees the costs. A price holds from its day on, and today's replaces the `tariff` on every page. Before the first one the `tariff` holds.
 
 The demo has example costs, and keeps nothing.

@@ -347,6 +347,27 @@ it("adds and removes costs and prices, and works out the payback", async () => {
   expect(costs!.items).toEqual([]);
 });
 
+it("splits costs, savings and payback by inverter", async () => {
+  const ids = (paying() as SiteConfig).systems.map(s => s.id);
+  const cost = (what: string, amount: number, system?: string) => ({ at: "2026-12-01", what, amount, ...system ? { system } : {} });
+  costs = { version: 1, items: [cost("First", 60000, ids[0]), cost("Cable", 500), cost("Gone", 700, "sold")], prices: [] };
+  spending();
+  await show("#all/payback", paying());
+  const rows = [...document.querySelectorAll("[aria-label='By inverter'] tbody tr")].map(r => [...r.children].map(c => c.textContent));
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.slice(1, 5)).toEqual(["KSh 60,000", "KSh 2,128", expect.stringContaining("2026"), "KSh 57,872"]);
+  expect(rows[0]![5]).toMatch(/Dec 2027.*at KSh 168 a day/);
+  expect(rows[1]!.slice(1, 3)).toEqual(["–", "KSh 2,128"]);
+  expect(text()).toContain("KSh 1,200 of shared costs");   // one of an inverter that is no longer there too
+  expect(text()).toContain("SpentKSh 61,200");
+  const select = [...document.querySelectorAll("select")].find(s => s.id.endsWith("-system"))!;
+  expect([...select.options].map(o => o.value)).toEqual(["", ...ids]);
+  await act(async () => { select.value = ids[1]!; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await put("What for", "Second", "");
+  await put("Amount (KSh)", "33000", "Add");
+  expect(costs!.items.find(x => (x as { what?: string }).what === "Second")).toMatchObject({ system: ids[1], amount: 33000 });
+});
+
 it("tells a day on which nothing was used from one without readings", async () => {
   history(() => 0, day => day === 3 ? 0 : 10);
   await show("#all/payback", config({ tariff }));

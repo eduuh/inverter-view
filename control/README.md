@@ -68,7 +68,7 @@ How long the units last is what is left over the use a day of the last whole day
 
 ## Costs and the price of a unit
 
-`POST /settings/change` takes `{"costs": {"version": 3, "items": [{"at": "2026-07-01", "what": "Panels", "amount": 48000}], "prices": [{"from": "2026-07-01", "perKwh": 28.4}]}}`, all of them each time. `GET /settings` has `prices`, and is open. What was spent is only in `GET /settings/change`, behind the sign-in. They are in `costs.json`, which cannot be worked out again: back it up.
+`POST /settings/change` takes `{"costs": {"version": 3, "items": [{"at": "2026-07-01", "what": "Panels", "amount": 48000, "system": "house"}], "prices": [{"from": "2026-07-01", "perKwh": 28.4}]}}`, all of them each time. `system` is the id of the inverter a cost was for; without it, it was for all of them. `GET /settings` has `prices`, and is open. What was spent is only in `GET /settings/change`, behind the sign-in. They are in `costs.json`, which cannot be worked out again: back it up.
 
 ## In front of it
 

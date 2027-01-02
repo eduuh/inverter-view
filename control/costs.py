@@ -38,7 +38,9 @@ def clean(asked):
     need, items, prices = automations.need, asked.get("items"), asked.get("prices")
     need(all(isinstance(x, list) and all(isinstance(y, dict) for y in x) for x in (items, prices)), "Not understood.")
     need(len(items) <= MOST_ITEMS and len(prices) <= MOST_PRICES, f"At most {MOST_ITEMS} costs and {MOST_PRICES} prices can be kept.")
-    items = [{"at": day(x.get("at")), "what": automations.text(x.get("what"), 60, "What it was for").strip(), "amount": number(x.get("amount"), 1e9, "An amount")} for x in items]
+    items = [{"at": day(x.get("at")), "what": automations.text(x.get("what"), 60, "What it was for").strip(), "amount": number(x.get("amount"), 1e9, "An amount"),
+              # The page's name for the inverter it was for. Without: for all of them.
+              **({"system": automations.text(x["system"], 60, "An inverter")} if x.get("system") is not None else {})} for x in items]
     prices = [{"from": day(x.get("from")), "perKwh": number(x.get("perKwh"), 1e6, "A price")} for x in prices]
     need(all(x["amount"] for x in items), "An amount cannot be 0.")
     need(all(x["perKwh"] > 0 for x in prices), "A price must be more than 0.")

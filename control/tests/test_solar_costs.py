@@ -34,13 +34,17 @@ class Costs(base.Case):
         kept = co.Costs(self.path).show()
         self.assertEqual(kept, {"version": 2, "items": [REFUND, PANELS], "prices": [{"from": "2026-01-01", "perKwh": 25}, PRICE]})
 
+    def test_keeps_which_inverter_a_cost_was_for(self):
+        self.say([{**PANELS, "system": "house"}, {**PANELS, "system": None}])
+        self.assertEqual(co.Costs(self.path).show()["items"], [{**PANELS, "system": "house"}, PANELS])
+
     def test_what_is_refused(self):
         self.say([PANELS], [PRICE])
         before = self.costs.show()
         for items in ([{**PANELS, "amount": x}] for x in (0, "5", True, None, float("nan"), float("inf"), 1e10)):
             with self.subTest(items), self.assertRaises(au.Wrong):
                 self.say(items)
-        for items in ([{**PANELS, "at": "2026-02-30"}], [{**PANELS, "at": "20260701"}], [{**PANELS, "at": 5}], [{**PANELS, "what": " "}], [{**PANELS, "what": "x" * 61}], ["x"], [PANELS] * 301):
+        for items in ([{**PANELS, "system": ""}], [{**PANELS, "system": 5}], [{**PANELS, "at": "2026-02-30"}], [{**PANELS, "at": "20260701"}], [{**PANELS, "at": 5}], [{**PANELS, "what": " "}], [{**PANELS, "what": "x" * 61}], ["x"], [PANELS] * 301):
             with self.subTest(items[:1]), self.assertRaises(au.Wrong):
                 self.say(items)
         for prices in ([{**PRICE, "perKwh": 0}], [{**PRICE, "perKwh": -1}], [PRICE, PRICE], [{"perKwh": 5}]):

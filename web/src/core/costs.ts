@@ -5,8 +5,8 @@ import { ask, type ControlConfig } from "./control";
 import type { Site } from "./config";
 import { DAY, now } from "./time";
 
-/** Dates are as 2026-07-09. amount: below zero for money that came back. */
-export interface Cost { at: string; what: string; amount: number }
+/** Dates are as 2026-07-09. amount: below zero for money that came back. system: the id of the inverter it was for. Left out: for all of them. */
+export interface Cost { at: string; what: string; amount: number; system?: string }
 /** What a unit costs from that day on. */
 export interface Price { from: string; perKwh: number }
 export interface Costs {
