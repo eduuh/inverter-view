@@ -5,6 +5,7 @@ import { Batteries } from "./Batteries";
 import { Charts } from "./Charts";
 import { Inverter } from "./Inverter";
 import { Now } from "./Now";
+import { Payback, pays } from "./Payback";
 import { Settings, changeable } from "./Settings";
 import { Totals } from "./Totals";
 
@@ -22,6 +23,8 @@ export const pages: Page[] = [
   { id: "now", title: "Now", View: Now },
   { id: "charts", title: "Charts", View: Charts },
   { id: "totals", title: "Totals", View: Totals },
+  // About the whole site, so with several inverters it is under All.
+  { id: "payback", title: "Payback", View: Payback, shown: (_, site) => site.systems.length === 1 && pays(site) },
   { id: "batteries", title: "Batteries", View: Batteries, shown: s => s.batteries != null },
   { id: "inverter", title: "Inverter", View: Inverter },
   { id: "settings", title: "Settings", View: Settings, shown: (system, site) => changeable(site, system) },

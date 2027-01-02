@@ -1,4 +1,4 @@
-import { describe as group, expect, it } from "vitest";
+import { describe as group, expect, it, vi } from "vitest";
 import { makeSite, type System } from "../src/core/config";
 import { hintOf, labelOf, plain, shown, usable, warning } from "../src/core/control";
 import { withMain } from "../src/core/live";
@@ -16,11 +16,43 @@ import { drivers } from "../src/drivers";
 import { batteryDrivers } from "../src/drivers/batteries";
 import { growattSpf } from "../src/drivers/growatt-spf";
 import { meter } from "../src/drivers/meter";
+import { payback, priceOn, withPrice } from "../src/core/costs";
 import { byMonth } from "../src/pages/Mains";
 import { pages } from "../src/pages";
 import { added, batteryAhead, lineOf, solarAhead, solarBefore } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
+
+group("payback", () => {
+  const t = Date.UTC(2027, 0, 20, 12) / 1000, clock = makeClock("Africa/Nairobi");
+  /** Days up to today, oldest first. */
+  const days = (kwh: (number | null)[]) => kwh.map((v, i) => { const at = clock.addDays(t, i - kwh.length + 1); return { at, iso: clock.iso(at), kwh: v }; });
+  const cost = (amount: number) => ({ at: "2026-07-01", what: "x", amount });
+  it("takes the price that held on a day", () => {
+    const prices = [{ from: "2027-01-10", perKwh: 30 }, { from: "2026-12-01", perKwh: 25 }];
+    expect(["2026-11-30", "2026-12-01", "2027-01-09", "2027-01-10"].map(d => priceOn(prices, 28, d))).toEqual([28, 25, 25, 30]);
+  });
+  it("adds up at each day's price, and goes on at today's", () => {
+    const p = payback(days([...Array(10).fill(10), 4]), { items: [cost(5000), cost(-500)], prices: [{ from: "2027-01-15", perKwh: 20 }] }, 10, t);
+    expect(p).toMatchObject({ spent: 4500, kwh: 104, saved: 5 * 100 + 5 * 200 + 80, perDay: 200, over: 10, missing: 0, done: false });   // today, half over, is not in the average
+    expect(p.at).toBeCloseTo(t + (4500 - 1580) / 200 * DAY);
+  });
+  it("counts days without readings as nothing, and leaves them out of the average", () => {
+    expect(payback(days([10, null, 10, 10, 10, 10, 10, 10, null]), { items: [], prices: [] }, 1, t)).toMatchObject({ saved: 70, missing: 1, perDay: 10, over: 7, at: null, done: false });
+  });
+  it("says no date too early, when nothing is saved, or when it is paid back", () => {
+    expect(payback(days([10, 10, 10]), { items: [cost(100)], prices: [] }, 1, t)).toMatchObject({ perDay: null, at: null });
+    expect(payback(days(Array(9).fill(0)), { items: [cost(100)], prices: [] }, 1, t)).toMatchObject({ perDay: 0, at: null });
+    expect(payback(days(Array(11).fill(10)), { items: [cost(100)], prices: [] }, 1, t)).toMatchObject({ at: null, done: true });
+  });
+  it("puts today's price in the site", () => {
+    vi.useFakeTimers({ now: t * 1000 });
+    const site = makeSite({ ...demoConfig, tariff: { symbol: "KSh", perKwh: 28 } } as unknown as SiteConfig);
+    expect(withPrice(site, [{ from: "2027-01-20", perKwh: 31.5 }, { from: "2027-01-21", perKwh: 99 }]).config.tariff).toEqual({ symbol: "KSh", perKwh: 31.5 });
+    expect(withPrice(site, [])).toBe(site);
+    vi.useRealTimers();
+  });
+});
 
 group("time", () => {
   const nairobi = makeClock("Africa/Nairobi"), berlin = makeClock("Europe/Berlin");

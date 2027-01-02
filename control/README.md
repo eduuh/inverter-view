@@ -7,6 +7,7 @@ The service behind the page's [settings](../web/README.md#changing-settings) and
 - `predict.py` works out the solar still to come, for automations that ask for it.
 - `tokens.py` counts down the units on a prepaid grid meter, and warns before they run out.
 - `silence.py` sends an alert when an inverter stops reporting.
+- `costs.py` keeps what the system cost and the price of a unit, for the page's [Payback](../web/README.md#payback).
 - `automations.json` is what it starts with while nothing has been saved yet. It is off.
 
 It needs [`inverter_bridge.py`](../reader) with `--control`, publishing to an MQTT broker. That program decides what can be changed, and to what.
@@ -19,7 +20,7 @@ Python 3.13, with nothing to install: `python3 -I solar_settings.py`. It listens
 |---|---|
 | `MQTT_ADDRESS`, `MQTT_USERNAME`, `MQTT_PASSWORD` | the broker, on port 1883 |
 | `ORIGIN` | the page's address, such as `https://solar.example`. Changes from any other are refused |
-| `AUTOMATIONS` | the file to keep the automations in, such as `/data/automations.json`. Put it where it survives a restart. `tokens.json` and `silence.json` are kept next to it |
+| `AUTOMATIONS` | the file to keep the automations in, such as `/data/automations.json`. Put it where it survives a restart. `tokens.json`, `silence.json` and `costs.json` are kept next to it |
 | `TZ` | your time zone, for automations that ask for the hour |
 | `PLACE` | optional, `latitude,longitude`, for sunrise and sunset |
 | `HISTORY`, `SITE` | optional, both or neither: [solar still to come](#solar-still-to-come) |
@@ -64,6 +65,10 @@ It needs the [main grid meter](../web/README.md#the-main-grid) with `meter_energ
 How long the units last is what is left over the use a day of the last whole days, at most seven, so the first answer comes after a day. It warns on `sun/alert` 3 days before they run out, or as many as you choose on the page, and again on the last day or at 5 kWh. Each comes once until you put in units. Both are `urgent`. While the meter is silent nothing is counted, and the page says so, but no alert does.
 
 `POST /settings/change` takes `{"tokens": {"version": 3, "add": 50}}`, or `left` for what the meter shows, or `warn` for the days. `GET /settings` has them under `tokens`, and is open: whoever can see the page sees the units left. Never send it the 20 digits of a token.
+
+## Costs and the price of a unit
+
+`POST /settings/change` takes `{"costs": {"version": 3, "items": [{"at": "2026-07-01", "what": "Panels", "amount": 48000, "system": "house"}], "prices": [{"from": "2026-07-01", "perKwh": 28.4}]}}`, all of them each time. `system` is the id of the inverter a cost was for; without it, it was for all of them. `GET /settings` has `prices`, and is open. What was spent is only in `GET /settings/change`, behind the sign-in. They are in `costs.json`, which cannot be worked out again: back it up.
 
 ## In front of it
 

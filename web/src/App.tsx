@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { ago, chargeOf } from "./core";
 import type { Site, System } from "./core/config";
 import { readLive, withMain } from "./core/live";
-import { HereContext, REFRESH, useAnswers, type Live } from "./core/system";
+import { PricesContext, readPrices, withPrice, type Price } from "./core/costs";
+import { HereContext, REFRESH, useAnswers, useEvery, type Live } from "./core/system";
 import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
 import { pages as every } from "./pages";
 import { AllAutomations } from "./pages/Automations";
+import { AllPayback, pays } from "./pages/Payback";
 import { AllSettings, changeable } from "./pages/Settings";
 
 /* The address after the #: a page, or a system and a page, as in #workshop/totals. With several
    inverters, #all shows them together, and that is where the site opens; #all/settings has the settings of every one,
-   and #all/automations the automations. */
-const SHARED = ["settings", "automations"];
+   #all/automations the automations, and #all/payback what the whole site cost and saved. */
+const SHARED = ["payback", "settings", "automations"];
 function useAddress(site: Site, pages: typeof every) {
   const read = () => {
     const parts = location.hash.slice(1).split("/"), system = site.systems.find(s => s.config.id === parts[0]), page = pages.find(p => p.id === parts[system ? 1 : 0])?.id;
@@ -25,11 +27,17 @@ function useAddress(site: Site, pages: typeof every) {
   return { ...address, go };
 }
 
-export function App({ site }: { site: Site }) {
+export function App({ site: made }: { site: Site }) {
+  const [prices, setPrices] = useState<Price[]>([]), { control, tariff } = made.config, site = withPrice(made, prices);
+  useEvery(300, () => { if (control && tariff) void readPrices(control).then(found => found && setPrices(found)).catch(console.error); }, []);
+  return <PricesContext value={{ prices, first: tariff?.perKwh ?? 0, setPrices }}><Pages site={site} /></PricesContext>;
+}
+
+function Pages({ site }: { site: Site }) {
   const chosen = useMemo(() => site.config.pages ? site.config.pages.flatMap(id => every.find(p => p.id === id) ?? []) : every, [site]);
   const { system, page, go } = useAddress(site, chosen);
   const canChange = chosen.some(p => p.id === "settings") && site.systems.some(s => changeable(site, s));
-  const tabs = SHARED.filter(id => id === "settings" ? canChange : chosen.some(p => p.id === id));
+  const tabs = SHARED.filter(id => id === "settings" ? canChange : chosen.some(p => p.id === id) && (id !== "payback" || pays(site)));
   if (!system) return <All site={site} page={tabs.find(t => t === page)} tabs={tabs} go={go} first={chosen[0]!.id} />;
   return <Shell key={system.config.id} site={site} system={system} pages={chosen.filter(p => p.shown?.(system, site) ?? true)} wanted={page} go={go} />;
 }
@@ -69,11 +77,11 @@ function All({ site, page, tabs, go, first }: { site: Site; /** One of SHARED. L
   const main = supply?.all, out = main?.state && !main.latest.stopped ? !main.state.gridUp : lives?.some(l => l?.state && !l.state.gridUp) ?? false;
   useTab(site.config.title, silent ? `${silent} not reporting` : out ? "Grid out" : "", silent > 0 || out);
   return <div className="wrap">
-    <Header site={site} system={null} open={x => go(x, page ?? first)} demo={systems.every(s => s.demo)} tone={silent ? "old" : loading ? "" : "live"}
+    <Header site={site} system={null} open={x => go(x, page && page !== "payback" ? page : first)} demo={systems.every(s => s.demo)} tone={silent ? "old" : loading ? "" : "live"}
       status={silent ? `${silent} of ${systems.length} not reporting` : loading ? "Loading" : `${systems.length} live`}>
       {tabs.length > 0 && <nav aria-label="Pages">{[undefined, ...tabs].map(id => <button key={id ?? ""} aria-current={id === page ? "page" : undefined} onClick={() => go(null, id ?? first)}>{id ? every.find(p => p.id === id)!.title : "Overview"}</button>)}</nav>}
     </Header>
-    <main id="main" tabIndex={-1} aria-label={page ? `${every.find(p => p.id === page)!.title}, all inverters` : "All inverters"}>{page === "settings" ? <AllSettings site={site} lives={lives} /> : page === "automations" ? <AllAutomations site={site} /> : <Overview site={site} lives={lives} supply={supply} />}</main>
+    <main id="main" tabIndex={-1} aria-label={page ? `${every.find(p => p.id === page)!.title}, all inverters` : "All inverters"}>{page === "settings" ? <AllSettings site={site} lives={lives} /> : page === "payback" ? <AllPayback site={site} /> : page === "automations" ? <AllAutomations site={site} /> : <Overview site={site} lives={lives} supply={supply} />}</main>
   </div>;
 }
 

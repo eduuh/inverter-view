@@ -5,7 +5,7 @@ import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { Choices, Panel, Part } from "../components/ui";
 import { barsOf, energyLegend } from "./power";
-import { knowsFree, money, saved, share } from "./Today";
+import { knowsFree, knowsSaved, money, saved, share } from "./Today";
 
 /** full: hours after midnight; null when it was full at no known time; undefined when it was not.
     both: used and grid, of the days that know both. A day without its grid would look as if it took none. */
@@ -59,7 +59,7 @@ export function Totals() {
     return <><Part percent={n} colour="good" />{n}%</>;
   };
   const full = (r: Line) => by === "Months" ? r.fullDays ? `${r.fullDays} ${r.fullDays === 1 ? "day" : "days"}` : "–" : r.full === undefined ? "–" : r.full === null ? "Yes" : hour(r.full);
-  const HEAD: Record<Energy, string> = { used: "Used", solar: "Solar made", grid: "From grid", into: "Into battery", out: "From battery" }, { tariff } = site, priced = freed && tariff;
+  const HEAD: Record<Energy, string> = { used: "Used", solar: "Solar made", grid: "From grid", into: "Into battery", out: "From battery" }, { tariff } = site, priced = knowsSaved(driver) && tariff;
 
   /** The table as a file, oldest first. */
   function download(list: Line[]) {
@@ -67,7 +67,7 @@ export function Totals() {
     const energy = (k: Energy): Column => [`${HEAD[k]} (kWh)`, r => r.values[k]];
     const fields: Column[] = [
       [day ? "Day" : "Month", r => clock.iso(r.at).slice(0, day ? 10 : 7)], ...several ? [["Inverter", () => config.name] as Column] : [], ...supply.map(energy),
-      ...freed ? [["Without grid (%)", r => share(r.both)] as Column] : [], ...priced ? [[`Saved at today's price (${priced.symbol})`, r => saved(r.both, site)] as Column] : [], ...through.map(energy),
+      ...freed ? [["Without grid (%)", r => share(r.both)] as Column] : [], ...priced ? [[`Saved at today's price (${priced.symbol})`, r => saved(r.values, site)] as Column] : [], ...through.map(energy),
       ...battery ? [(day ? ["Battery full (time)", r => r.full != null ? hour(r.full) : r.full === null ? "Yes" : usable(r) ? "No" : null] : ["Battery full (days)", r => r.fullDays || (usable(r) ? 0 : null)]) as Column] : [],
       ["Highest load (W)", r => r.values.peak],
     ];
@@ -87,9 +87,9 @@ export function Totals() {
         <p className="note">Full is {fullAt}% or more.{wrongClock.length > 0 && " Shaded: the clock was wrong, so no times."}</p></Panel>}
       <Panel title={by === "Months" ? "Totals by month" : "Totals by day"} side={<div className="tools">{rows && <button onClick={() => download(rows)}>Download CSV</button>}</div>}><div className="scroll" role="region" tabIndex={0} aria-label="Totals table"><table>
         <thead><tr><th>{by === "Months" ? "Month" : "Day"}</th>{supply.map(k => <th key={k}>{HEAD[k]}</th>)}{freed && <th>Without grid</th>}{priced && <th>Saved</th>}{through.map(k => <th key={k}>{HEAD[k]}</th>)}{battery && <th>Battery full</th>}<th>Highest load</th></tr></thead>
-        <tbody>{rows?.toReversed().map(r => <tr key={r.at}><td>{r.long}</td>{supply.map(k => <td key={k}>{kwh(r.values[k])}</td>)}{freed && <td>{without(r.both)}</td>}{priced && <td>{saved(r.both, site) == null ? "–" : `${priced.symbol} ${money(saved(r.both, site), site)}`}</td>}{through.map(k => <td key={k}>{kwh(r.values[k])}</td>)}
+        <tbody>{rows?.toReversed().map(r => <tr key={r.at}><td>{r.long}</td>{supply.map(k => <td key={k}>{kwh(r.values[k])}</td>)}{freed && <td>{without(r.both)}</td>}{priced && <td>{saved(r.values, site) == null ? "–" : `${priced.symbol} ${money(saved(r.values, site), site)}`}</td>}{through.map(k => <td key={k}>{kwh(r.values[k])}</td>)}
           {battery && <td>{full(r)}</td>}<td>{r.values.peak == null ? "–" : W(r.values.peak)}</td></tr>)}</tbody>
-      </table></div><p className="note">– means no usable readings.{by === "Months" && " Months leave out days without them."}{priced && ` Saved is at today's price, ${priced.symbol} ${priced.perKwh} a unit.`} {config.totalsNote}</p></Panel>
+      </table></div><p className="note">– means no usable readings.{by === "Months" && " Months leave out days without them."}{priced && ` Saved is the solar made, at today's price, ${priced.symbol} ${priced.perKwh} a unit.`} {config.totalsNote}</p></Panel>
     </div>
   </>;
 }
